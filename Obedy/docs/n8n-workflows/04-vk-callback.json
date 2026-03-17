@@ -1,0 +1,212 @@
+{
+  "name": "RM API — VK Callback receiver",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vk-callback",
+        "responseMode": "responseNode"
+      },
+      "id": "t4-001",
+      "name": "VK Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.type }}",
+              "rightValue": "confirmation",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "t4-002",
+      "name": "Is confirmation?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $env.VK_CONFIRMATION_STRING }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "t4-003",
+      "name": "Respond confirmation",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.secret }}",
+              "rightValue": "={{ $env.VK_SECRET }}",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "t4-004",
+      "name": "Secret valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "forbidden",
+        "options": { "responseCode": 403 }
+      },
+      "id": "t4-005",
+      "name": "Respond 403",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.type }}",
+              "rightValue": "message_new",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "t4-006",
+      "name": "Is message_new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "try {\n  const raw = $input.first().json;\n  const body = raw && raw.body ? raw.body : {};\n  const obj = body.object || {};\n  const msg = obj.message || {};\n  const peerId = msg.peer_id || obj.peer_id || 0;\n  const text = (msg.text || '').trim();\n  const fromId = msg.from_id || 0;\n  const convId = msg.conversation_message_id || msg.id || body.event_id || 0;\n  const externalId = `vk_${fromId}_${convId}`;\n  let payload = undefined;\n  try { if (msg.payload && typeof msg.payload === 'string') payload = JSON.parse(msg.payload); } catch (_) {}\n  return [{ json: { body, peerId, text, fromId, externalId, vkUserId: String(fromId), payload } }];\n} catch (e) {\n  return [{ json: { peerId: 0, text: '', fromId: 0, externalId: 'unknown', vkUserId: '0' } }];\n}"
+      },
+      "id": "t4-007",
+      "name": "Parse message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/integrations/vk/message",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ externalId: $json.externalId, vkUserId: $json.vkUserId, peerId: String($json.peerId), text: $json.text || '', payload: $json.payload || undefined, type: 'message_new' }) }}"
+      },
+      "id": "t4-007b",
+      "name": "Call brain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reply && $json.reply.text }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "t4-007c",
+      "name": "Has reply text?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vk.com/method/messages.send",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "peer_id", "value": "={{ $('Parse message').first().json.peerId }}" },
+            { "name": "message", "value": "={{ $json.reply.text }}" },
+            { "name": "random_id", "value": "={{ Date.now() }}" },
+            { "name": "keyboard", "value": "={{ $json.reply.keyboard ? (typeof $json.reply.keyboard === 'string' ? $json.reply.keyboard : JSON.stringify($json.reply.keyboard)) : '' }}"
+          ]
+        }
+      },
+      "id": "t4-009",
+      "name": "Send reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "ok",
+        "options": { "responseCode": 200 }
+      },
+      "id": "t4-010",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 300]
+    }
+  ],
+  "connections": {
+    "VK Webhook": { "main": [[{ "node": "Is confirmation?", "type": "main", "index": 0 }]] },
+    "Is confirmation?": {
+      "main": [
+        [{ "node": "Respond confirmation", "type": "main", "index": 0 }],
+        [{ "node": "Secret valid?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Respond confirmation": { "main": [] },
+    "Secret valid?": {
+      "main": [
+        [{ "node": "Is message_new?", "type": "main", "index": 0 }],
+        [{ "node": "Respond 403", "type": "main", "index": 0 }]
+      ]
+    },
+    "Respond 403": { "main": [] },
+    "Is message_new?": {
+      "main": [
+        [{ "node": "Parse message", "type": "main", "index": 0 }],
+        [{ "node": "Respond OK", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse message": { "main": [[{ "node": "Call brain", "type": "main", "index": 0 }]] },
+    "Call brain": { "main": [[{ "node": "Has reply text?", "type": "main", "index": 0 }]] },
+    "Has reply text?": {
+      "main": [
+        [{ "node": "Send reply", "type": "main", "index": 0 }],
+        [{ "node": "Respond OK", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send reply": { "main": [[{ "node": "Respond OK", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

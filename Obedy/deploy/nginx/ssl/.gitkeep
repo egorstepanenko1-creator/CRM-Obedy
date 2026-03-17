@@ -1,0 +1,2 @@
+# Place fullchain.pem and privkey.pem here for HTTPS.
+# Use nginx.conf.http-only if you start without SSL.

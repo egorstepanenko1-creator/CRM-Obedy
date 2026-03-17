@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: oklch(0.98 0.005 145);
+  --foreground: oklch(0.22 0.02 150);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.02 150);
+  --primary: oklch(0.52 0.14 150);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.95 0.02 145);
+  --secondary-foreground: oklch(0.35 0.06 150);
+  --muted: oklch(0.96 0.01 145);
+  --muted-foreground: oklch(0.50 0.02 150);
+  --accent: oklch(0.92 0.04 145);
+  --accent-foreground: oklch(0.30 0.06 150);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.91 0.02 145);
+  --input: oklch(0.91 0.02 145);
+  --ring: oklch(0.52 0.14 150);
+  --radius: 0.875rem;
+}
+
+body {
+  @apply bg-brand-lightBg text-slate-800;
+}
+
+a {
+  @apply text-brand-deep;
+}
+
+button {
+  @apply focus:outline-none focus:ring-2 focus:ring-brand-accent focus:ring-offset-2;
+}
+
+@media print {
+  aside {
+    display: none !important;
+  }
+  main {
+    margin-left: 0 !important;
+    padding-left: 0 !important;
+  }
+}
+

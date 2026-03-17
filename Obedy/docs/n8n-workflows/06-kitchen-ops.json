@@ -1,0 +1,109 @@
+{
+  "name": "RM — Kitchen ops (ORDER_CREATED / ORDER_STATUS_CHANGED)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 2 }] }
+      },
+      "id": "k06-01",
+      "name": "Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL }}/integrations/events/pull?limit=100",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "k06-02",
+      "name": "Pull",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json;\nconst events = body.events || [];\nconst allowed = ['ORDER_CREATED', 'ORDER_STATUS_CHANGED'];\nconst filtered = events\n  .filter(e => e.id && e.type && allowed.includes(e.type))\n  .map(e => ({\n    json: {\n      id: e.id,\n      type: e.type,\n      payload: e.payload || {},\n      createdAt: e.createdAt\n    }\n  }));\nreturn filtered;"
+      },
+      "id": "k06-03",
+      "name": "Filter kitchen events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "KitchenOps", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "eventId": "={{ $json.id }}",
+            "eventType": "={{ $json.type }}",
+            "orderId": "={{ $json.payload?.orderId || '' }}",
+            "status": "={{ $json.type === 'ORDER_STATUS_CHANGED' ? ($json.payload?.status || '') : 'NEW' }}",
+            "cityId": "={{ $json.payload?.cityId || '' }}",
+            "deliverySlotId": "={{ $json.payload?.deliverySlotId || '' }}",
+            "totalPrice": "={{ $json.payload?.totalPrice ?? '' }}",
+            "companyId": "={{ $json.payload?.companyId || '' }}"
+          }
+        }
+      },
+      "id": "k06-04",
+      "name": "Append KitchenOps",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [860, 300],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst ids = items.map(i => i.json.id).filter(Boolean);\nif (ids.length === 0) return [];\nreturn [{ json: { ids } }];"
+      },
+      "id": "k06-05",
+      "name": "Collect ids",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/integrations/events/ack",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ids: $json.ids }) }}"
+      },
+      "id": "k06-06",
+      "name": "Ack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1300, 300]
+    }
+  ],
+  "connections": {
+    "Cron": { "main": [[{ "node": "Pull", "type": "main", "index": 0 }]] },
+    "Pull": { "main": [[{ "node": "Filter kitchen events", "type": "main", "index": 0 }]] },
+    "Filter kitchen events": { "main": [[{ "node": "Append KitchenOps", "type": "main", "index": 0 }]] },
+    "Append KitchenOps": { "main": [[{ "node": "Collect ids", "type": "main", "index": 0 }]] },
+    "Collect ids": { "main": [[{ "node": "Ack", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

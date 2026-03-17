@@ -1,0 +1,36 @@
+{
+  "name": "RM API — Test connection",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "t1-001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL }}/integrations/events/pull?limit=5",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "t1-002",
+      "name": "GET events pull",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "GET events pull", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

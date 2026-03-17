@@ -1,0 +1,40 @@
+{
+  "name": "RM — Segments refresh",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hour": 3, "minute": 0 }]
+        }
+      },
+      "id": "w13-01",
+      "name": "Cron 03:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/automation/segments/refresh",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "w13-02",
+      "name": "POST segments/refresh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    }
+  ],
+  "connections": {
+    "Cron 03:00": { "main": [[{ "node": "POST segments/refresh", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

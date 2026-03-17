@@ -1,0 +1,5 @@
+{
+  "cities": [
+    { "id": "mock-city-1", "name": "Main City" }
+  ]
+}

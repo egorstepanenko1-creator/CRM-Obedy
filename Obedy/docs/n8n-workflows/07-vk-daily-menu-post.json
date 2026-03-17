@@ -1,0 +1,155 @@
+{
+  "name": "RM — VK daily menu post",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hour": 17, "minute": 30 }]
+        }
+      },
+      "id": "w1-01",
+      "name": "Cron 17:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "PostLog", "mode": "name" },
+        "options": {}
+      },
+      "id": "w1-02",
+      "name": "Read PostLog",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 300],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date().toISOString().slice(0, 10);\nconst rows = $input.all();\nconst alreadyPosted = rows.some(r =>\n  r.json.postType === 'menu_daily' &&\n  String(r.json.timestamp || '').startsWith(today) &&\n  r.json.status === 'ok'\n);\nreturn [{ json: { run: !alreadyPosted } }];"
+      },
+      "id": "w1-03",
+      "name": "Already posted today?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.run }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "w1-04",
+      "name": "Should post?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL }}/automation/menu-tomorrow",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "w1-05",
+      "name": "GET menu tomorrow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (!data.menu || !data.menu.categories) {\n  return [{ json: { message: 'Меню на завтра\\n\\nМеню ещё не опубликовано. Зайдите позже.\\n\\nЗаказ до 21:00' } }];\n}\nconst cat = data.menu.categories;\nconst lines = ['Меню на завтра', ''];\nif (cat.SOUP?.length) {\n  lines.push('Суп:');\n  cat.SOUP.forEach(d => lines.push('• ' + (d.name || d.id)));\n  lines.push('');\n}\nif (cat.MAIN?.length) {\n  lines.push('Горячее:');\n  cat.MAIN.forEach(d => lines.push('• ' + (d.name || d.id)));\n  lines.push('');\n}\nif (cat.SALAD?.length) {\n  lines.push('Салаты:');\n  cat.SALAD.forEach(d => lines.push('• ' + (d.name || d.id)));\n  lines.push('');\n}\nif (cat.EXTRA?.length) {\n  lines.push('Дополнительно:');\n  cat.EXTRA.forEach(d => lines.push('• ' + (d.name || d.id)));\n  lines.push('');\n}\nlines.push('Заказ до 21:00');\nreturn [{ json: { message: lines.join('\\n') } }];"
+      },
+      "id": "w1-06",
+      "name": "Format menu text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vk.com/method/wall.post",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "owner_id", "value": "={{ $env.VK_GROUP_ID }}" },
+            { "name": "message", "value": "={{ $json.message }}" },
+            { "name": "v", "value": "5.131" }
+          ]
+        }
+      },
+      "id": "w1-07",
+      "name": "VK wall.post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 200],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst postId = res.response?.post_id ?? res.body?.response?.post_id;\nconst err = res.error?.error_msg || res.error_msg || (res.error ? JSON.stringify(res.error) : '') || '';\nconst status = postId ? 'ok' : 'error';\nreturn [{ json: {\n  timestamp: new Date().toISOString(),\n  postType: 'menu_daily',\n  vkPostId: String(postId || ''),\n  imageUrl: '',\n  status,\n  error: err\n} }];"
+      },
+      "id": "w1-08",
+      "name": "Prepare PostLog row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 200]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "PostLog", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "postType": "={{ $json.postType }}",
+            "vkPostId": "={{ $json.vkPostId }}",
+            "imageUrl": "={{ $json.imageUrl }}",
+            "status": "={{ $json.status }}",
+            "error": "={{ $json.error }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "w1-09",
+      "name": "Append PostLog",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2000, 200],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    }
+  ],
+  "connections": {
+    "Cron 17:30": { "main": [[{ "node": "Read PostLog", "type": "main", "index": 0 }]] },
+    "Read PostLog": { "main": [[{ "node": "Already posted today?", "type": "main", "index": 0 }]] },
+    "Already posted today?": { "main": [[{ "node": "Should post?", "type": "main", "index": 0 }]] },
+    "Should post?": { "main": [[{ "node": "GET menu tomorrow", "type": "main", "index": 0 }]] },
+    "GET menu tomorrow": { "main": [[{ "node": "Format menu text", "type": "main", "index": 0 }]] },
+    "Format menu text": { "main": [[{ "node": "VK wall.post", "type": "main", "index": 0 }]] },
+    "VK wall.post": { "main": [[{ "node": "Prepare PostLog row", "type": "main", "index": 0 }]] },
+    "Prepare PostLog row": { "main": [[{ "node": "Append PostLog", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

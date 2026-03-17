@@ -1,0 +1,527 @@
+{
+  "name": "RM API — Events poller (production)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 3 }] }
+      },
+      "id": "p2-01",
+      "name": "Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 400]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL }}/integrations/events/pull?limit=100",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "p2-02",
+      "name": "Pull",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 400]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "MessageLog", "mode": "list" },
+        "range": "A2:J1000"
+      },
+      "id": "p2-03",
+      "name": "Read MessageLog",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [420, 200],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rows = items.map(i => i.json);\nreturn [{ json: { rows } }];"
+      },
+      "id": "p2-04",
+      "name": "SheetData",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $('Pull').first().json;\nconst events = body.events || [];\nif (events.length === 0) return [];\nreturn events.map(e => ({ json: e }));"
+      },
+      "id": "p2-05",
+      "name": "Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputs = $input.all();\nconst sheetItem = inputs.find(i => i.json && i.json.rows);\nconst eventItem = inputs.find(i => i.json && i.json.id && i.json.type);\nconst sheet = sheetItem?.json || {};\nconst event = eventItem?.json || {};\nconst rows = Array.isArray(sheet.rows) ? sheet.rows : [];\nconst allowed = ['ok', 'dry_run', 'skipped'];\nconst found = rows.some(r => String(r.eventId || '') === String(event.id) && allowed.includes(String(r.status || '').toLowerCase()));\nreturn [{ json: { ...event, alreadyProcessed: !!found } }];"
+      },
+      "id": "p2-07",
+      "name": "Check idempotency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.alreadyProcessed }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "p2-08",
+      "name": "Already processed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1300, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.type }}",
+              "rightValue": "OPERATOR_REPLY",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "p2-08b",
+      "name": "Is OPERATOR_REPLY?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1520, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vk.com/method/messages.send",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "peer_id", "value": "={{ $json.payload.peerId }}" },
+            { "name": "message", "value": "={{ $json.payload.text }}" },
+            { "name": "random_id", "value": "={{ Date.now() }}" }
+          ]
+        }
+      },
+      "id": "p2-08c",
+      "name": "VK Send Operator Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1740, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "id": "p2-08d",
+      "name": "Operator reply pass",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1740, 200]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "OptOut", "mode": "list" },
+        "range": "A2:A500"
+      },
+      "id": "p2-09",
+      "name": "Read OptOut",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1300, 500],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst rows = items.map(i => i.json);\nreturn [{ json: { rows } }];"
+      },
+      "id": "p2-09b",
+      "name": "OptOutData",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 450]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputs = $input.all();\nconst eventItem = inputs.find(i => i.json.id && i.json.type);\nconst dataItem = inputs.find(i => i.json && i.json.rows);\nconst event = eventItem?.json || {};\nconst optOutRows = dataItem?.json?.rows || [];\nconst userId = event.payload?.userId || '';\nconst phoneNorm = (event.payload?.phone || '').replace(/\\D/g,'');\nconst optOutIds = optOutRows.map(r => String(r.userId || r.phone || '').trim()).filter(Boolean);\nconst inOptOut = (userId && optOutIds.some(id => String(id).trim() === String(userId).trim())) || (phoneNorm && optOutIds.some(id => String(id).replace(/\\D/g,'') === phoneNorm));\nreturn [{ json: { ...event, optOut: !!inOptOut } }];"
+      },
+      "id": "p2-10",
+      "name": "Check opt-out",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.optOut }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "p2-11",
+      "name": "In opt-out?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1740, 500]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Templates", "mode": "list" },
+        "range": "A2:E100"
+      },
+      "id": "p2-12",
+      "name": "Read Templates",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1520, 700],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const event = $input.first().json;\nconst rows = $('Read Templates').all().map(i => i.json).filter(r => r.enabled !== '0' && r.enabled !== false);\nconst totalWeight = rows.reduce((s, r) => s + (Number(r.weight) || 1), 0);\nlet r = Math.random() * totalWeight;\nlet chosen = rows[0] || { templateId: 'default', text: 'We miss you! Order again. [sleeping_7]' };\nfor (const row of rows) {\n  r -= Number(row.weight) || 1;\n  if (r <= 0) { chosen = row; break; }\n}\nconst p = event.payload || {};\nconst phone = (p.phone || '').replace(/(\\\\d{3})\\\\d+(\\\\d{4})/, '+7******$2');\nreturn [{ json: { ...event, message: chosen.text || chosen.message, templateId: chosen.templateId || 'default', maskedPhone: phone, peerId: p.peer_id || p.vk_peer_id || 0 } }];"
+      },
+      "id": "p2-13",
+      "name": "Pick template",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1740, 700]
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.max(1, 60 / (Number($env.VK_MAX_MSG_PER_MIN) || 20)) }}",
+        "unit": "seconds"
+      },
+      "id": "p2-14",
+      "name": "Throttle",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1960, 700]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vk.com/method/messages.send",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "peer_id", "value": "={{ $json.peerId }}" },
+            { "name": "message", "value": "={{ $json.message }}" },
+            { "name": "random_id", "value": "={{ Date.now() }}" }
+          ]
+        }
+      },
+      "id": "p2-15",
+      "name": "VK send",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2180, 700],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body?.response }}",
+              "rightValue": "",
+              "operator": { "type": "number", "operation": "notEquals" }
+            }
+          ]
+        }
+      },
+      "id": "p2-16",
+      "name": "VK success?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2400, 700]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "MessageLog", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "eventId": "={{ $('Check idempotency').item.json.id }}",
+            "eventType": "={{ $('Check idempotency').item.json.type }}",
+            "campaignKey": "={{ $('Pick template').item.json.payload?.campaignKey || '' }}",
+            "userId": "={{ $('Check idempotency').item.json.payload?.userId || '' }}",
+            "maskedPhone": "={{ $('Pick template').item.json.maskedPhone || '' }}",
+            "channel": "vk",
+            "action": "send",
+            "status": "ok",
+            "error": "",
+            "templateId": "={{ $('Pick template').item.json.templateId || '' }}",
+            "companyId": "={{ $('Check idempotency').item.json.payload?.companyId || '' }}"
+          }
+        }
+      },
+      "id": "p2-17",
+      "name": "Log success",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2620, 600],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "MessageLog", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "eventId": "={{ $('Check idempotency').item.json.id }}",
+            "eventType": "={{ $('Check idempotency').item.json.type }}",
+            "campaignKey": "",
+            "userId": "={{ $('Check idempotency').item.json.payload?.userId || '' }}",
+            "maskedPhone": "",
+            "channel": "vk",
+            "action": "send",
+            "status": "fail",
+            "error": "={{ $json.body?.error?.error_msg || 'VK send failed' }}",
+            "templateId": "",
+            "companyId": "={{ $('Check idempotency').item.json.payload?.companyId || '' }}"
+          }
+        }
+      },
+      "id": "p2-18",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2620, 800],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "MessageLog", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "eventId": "={{ $json.id }}",
+            "eventType": "={{ $json.type }}",
+            "campaignKey": "",
+            "userId": "={{ $json.payload?.userId || '' }}",
+            "maskedPhone": "",
+            "channel": "vk",
+            "action": "skipped",
+            "status": "skipped",
+            "error": "",
+            "templateId": "",
+            "companyId": "={{ $json.payload?.companyId || '' }}"
+          }
+        }
+      },
+      "id": "p2-19",
+      "name": "Log skipped",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1960, 400],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/integrations/events/ack",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ids: [$json.id] }) }}"
+      },
+      "id": "p2-20",
+      "name": "Ack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2180, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "conditions": [
+                  { "leftValue": "={{ $json.type }}", "rightValue": "CUSTOMER_SLEEPING_DETECTED", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  { "leftValue": "={{ $json.type }}", "rightValue": "MANUAL_NUDGE", "operator": { "type": "string", "operation": "equals" } }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "p2-21",
+      "name": "Switch type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1740, 700]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $input.first().json;\nconst p = e.payload || {};\nconst phone = (p.phone || '').replace(/(\\\\d{3})\\\\d+(\\\\d{4})/, '+7******$2');\nconst msg = e.type === 'MANUAL_NUDGE' ? 'Reminder: you can order today. [nudge]' : null;\nreturn [{ json: { ...e, message: msg, maskedPhone: phone, peerId: p.peer_id || p.vk_peer_id || 0 } }];"
+      },
+      "id": "p2-22",
+      "name": "Prepare Nudge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1960, 800]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $env.DRY_RUN }}",
+              "rightValue": "true",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "p2-23",
+      "name": "DRY_RUN?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1960, 600]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "MessageLog", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "eventId": "={{ $json.id }}",
+            "eventType": "={{ $json.type }}",
+            "campaignKey": "={{ $json.payload?.campaignKey || '' }}",
+            "userId": "={{ $json.payload?.userId || '' }}",
+            "maskedPhone": "={{ $json.maskedPhone || '' }}",
+            "channel": "vk",
+            "action": "send",
+            "status": "dry_run",
+            "error": "",
+            "templateId": "={{ $json.templateId || '' }}",
+            "companyId": "={{ $json.payload?.companyId || '' }}"
+          }
+        }
+      },
+      "id": "p2-24",
+      "name": "Log dry_run",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2180, 500],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    }
+  ],
+  "connections": {
+    "Cron": { "main": [[{ "node": "Pull", "type": "main", "index": 0 }]] },
+    "Pull": { "main": [[{ "node": "Read MessageLog", "type": "main", "index": 0 }], [{ "node": "Items", "type": "main", "index": 0 }]] },
+    "Read MessageLog": { "main": [[{ "node": "SheetData", "type": "main", "index": 0 }]] },
+    "SheetData": { "main": [[{ "node": "Check idempotency", "type": "main", "index": 0 }]] },
+    "Items": { "main": [[{ "node": "Check idempotency", "type": "main", "index": 0 }]] },
+    "Check idempotency": { "main": [[{ "node": "Already processed?", "type": "main", "index": 0 }]] },
+    "Already processed?": {
+      "main": [
+        [{ "node": "Ack", "type": "main", "index": 0 }],
+        [{ "node": "Is OPERATOR_REPLY?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is OPERATOR_REPLY?": {
+      "main": [
+        [{ "node": "VK Send Operator Reply", "type": "main", "index": 0 }, { "node": "Operator reply pass", "type": "main", "index": 0 }],
+        [{ "node": "Read OptOut", "type": "main", "index": 0 }, { "node": "Check opt-out", "type": "main", "index": 0 }]
+      ]
+    },
+    "VK Send Operator Reply": { "main": [] },
+    "Operator reply pass": { "main": [[{ "node": "Ack", "type": "main", "index": 0 }]] },
+    "Read OptOut": { "main": [[{ "node": "OptOutData", "type": "main", "index": 0 }]] },
+    "OptOutData": { "main": [[{ "node": "Check opt-out", "type": "main", "index": 0 }]] },
+    "Check opt-out": { "main": [[{ "node": "In opt-out?", "type": "main", "index": 0 }]] },
+    "In opt-out?": {
+      "main": [
+        [{ "node": "Log skipped", "type": "main", "index": 0 }],
+        [{ "node": "Read Templates", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log skipped": { "main": [[{ "node": "Ack", "type": "main", "index": 0 }]] },
+    "Read Templates": { "main": [[{ "node": "Pick template", "type": "main", "index": 0 }]] },
+    "Pick template": { "main": [[{ "node": "DRY_RUN?", "type": "main", "index": 0 }]] },
+    "DRY_RUN?": {
+      "main": [
+        [{ "node": "Log dry_run", "type": "main", "index": 0 }],
+        [{ "node": "Switch type", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log dry_run": { "main": [[{ "node": "Ack", "type": "main", "index": 0 }]] },
+    "Switch type": {
+      "main": [
+        [{ "node": "Throttle", "type": "main", "index": 0 }],
+        [{ "node": "Prepare Nudge", "type": "main", "index": 0 }]
+      ]
+    },
+    "Throttle": { "main": [[{ "node": "VK send", "type": "main", "index": 0 }]] },
+    "Prepare Nudge": { "main": [[{ "node": "Throttle", "type": "main", "index": 0 }]] },
+    "VK send": { "main": [[{ "node": "VK success?", "type": "main", "index": 0 }]] },
+    "VK success?": {
+      "main": [
+        [{ "node": "Log success", "type": "main", "index": 0 }],
+        [{ "node": "Log failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log success": { "main": [[{ "node": "Ack", "type": "main", "index": 0 }]] },
+    "Log failure": { "main": [] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

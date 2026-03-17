@@ -1,0 +1,23 @@
+{
+  "date": "2026-03-05",
+  "city": { "id": "mock-city-1", "name": "Main City" },
+  "slot": { "id": "mock-slot-tomorrow", "name": "tomorrow_day", "cutoffTime": "20:00", "startTime": "12:00", "endTime": "15:00" },
+  "boxPricing": { "price": 300 },
+  "categories": {
+    "SOUP": [
+      { "id": "mock-soup-1", "name": "Солянка отборная с вялеными томатами", "category": "SOUP", "price": 290, "weightGrams": 350, "lineType": "BALANCE", "description": "Густой суп с мясом и томатами", "isAvailable": true },
+      { "id": "mock-soup-2", "name": "Куриный суп с лапшой и зеленью", "category": "SOUP", "price": 250, "weightGrams": 350, "lineType": "BALANCE", "description": "Лёгкий бульон с курицей", "isAvailable": true }
+    ],
+    "MAIN": [
+      { "id": "mock-main-1", "name": "Мясо по-французски с картофелем", "category": "MAIN", "price": 350, "weightGrams": 400, "lineType": "MASS", "description": "Запечённое мясо под сыром", "isAvailable": true },
+      { "id": "mock-main-2", "name": "Куриное бедро с овощами и травами", "category": "MAIN", "price": 320, "weightGrams": 380, "lineType": "BALANCE", "description": "Запечённая курица с сезонными овощами", "isAvailable": true }
+    ],
+    "SALAD": [
+      { "id": "mock-salad-1", "name": "Салат с курицей и соусом песто", "category": "SALAD", "price": 270, "weightGrams": 280, "lineType": "BALANCE", "description": "Свежие овощи, курица, песто", "isAvailable": true },
+      { "id": "mock-salad-2", "name": "Паштет из куриной печени с повидлом из ягод", "category": "SALAD", "price": 260, "weightGrams": 220, "lineType": "BALANCE", "description": "Закуска с тостами", "isAvailable": true }
+    ],
+    "EXTRA": [
+      { "id": "mock-extra-1", "name": "Протеиновый батончик", "category": "EXTRA", "price": 100, "weightGrams": 50, "lineType": "SLIM", "description": "Перекус", "isAvailable": true }
+    ]
+  }
+}

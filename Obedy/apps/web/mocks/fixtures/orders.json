@@ -1,0 +1,22 @@
+{
+  "orders": [
+    {
+      "id": "mock-order-1",
+      "customerName": "Иван Петров",
+      "phone": "+79001234567",
+      "address": "ул. Примерная, 1, кв. 1",
+      "comment": null,
+      "status": "DELIVERED",
+      "isSubscription": false,
+      "source": "PWA",
+      "totalPrice": 910,
+      "createdAt": "2026-03-01T12:00:00.000Z",
+      "items": [
+        { "id": "oi-1", "dishId": "mock-soup-1", "name": "Солянка отборная с вялеными томатами", "category": "SOUP", "quantity": 1 },
+        { "id": "oi-2", "dishId": "mock-main-1", "name": "Мясо по-французски с картофелем", "category": "MAIN", "quantity": 1 },
+        { "id": "oi-3", "dishId": "mock-salad-1", "name": "Салат с курицей и соусом песто", "category": "SALAD", "quantity": 1 },
+        { "id": "oi-4", "dishId": "mock-extra-1", "name": "Протеиновый батончик", "category": "EXTRA", "quantity": 1 }
+      ]
+    }
+  ]
+}

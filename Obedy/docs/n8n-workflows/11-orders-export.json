@@ -1,0 +1,169 @@
+{
+  "name": "RM — Orders export to Sheets",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hour": 2, "minute": 0 }]
+        }
+      },
+      "id": "w5-01",
+      "name": "Cron 02:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "OrdersExport", "mode": "name" },
+        "options": {}
+      },
+      "id": "w5-02",
+      "name": "Read OrdersExport",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [460, 180],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst existingKeys = rows.map(i => i.json.rowKey || i.json.orderId).filter(Boolean);\nreturn [{ json: { existingKeys } }];"
+      },
+      "id": "w5-03",
+      "name": "Existing keys",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 180]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = new Date();\nd.setDate(d.getDate() - 1);\nconst date = d.toISOString().slice(0, 10);\nreturn [{ json: { date } }];"
+      },
+      "id": "w5-04",
+      "name": "Yesterday date",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 420]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL }}/exports/orders?date={{ $json.date }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Integration-Token", "value": "={{ $env.INTEGRATION_TOKEN }}" }
+          ]
+        }
+      },
+      "id": "w5-05",
+      "name": "GET exports/orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 420]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst orders = data.orders || [];\nconst date = data.date || '';\nreturn orders.map(o => ({\n  json: {\n    rowKey: o.id,\n    exportDate: date,\n    orderId: o.id,\n    deliveryDate: o.deliveryDate,\n    cityId: o.cityId,\n    slotId: o.deliverySlotId,\n    customerName: o.customerName,\n    phone: o.phone,\n    address: o.address,\n    status: o.status,\n    totalPrice: o.totalPrice,\n    createdAt: o.createdAt\n  }\n}));"
+      },
+      "id": "w5-06",
+      "name": "Map to rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 420]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "w5-07",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst keysItem = items.find(i => i.json.existingKeys);\nconst existingKeys = new Set(keysItem ? keysItem.json.existingKeys : []);\nconst toAdd = items.filter(i => !i.json.existingKeys && !existingKeys.has(i.json.rowKey));\nreturn toAdd.map(i => ({ json: i.json }));"
+      },
+      "id": "w5-08",
+      "name": "Filter new only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "leftValue": "={{ $input.all().length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ]
+        }
+      },
+      "id": "w5-09",
+      "name": "Has new rows?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "OrdersExport", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "rowKey": "={{ $json.rowKey }}",
+            "exportDate": "={{ $json.exportDate }}",
+            "orderId": "={{ $json.orderId }}",
+            "deliveryDate": "={{ $json.deliveryDate }}",
+            "cityId": "={{ $json.cityId }}",
+            "slotId": "={{ $json.slotId }}",
+            "customerName": "={{ $json.customerName }}",
+            "phone": "={{ $json.phone }}",
+            "address": "={{ $json.address }}",
+            "status": "={{ $json.status }}",
+            "totalPrice": "={{ $json.totalPrice }}",
+            "createdAt": "={{ $json.createdAt }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "w5-10",
+      "name": "Google Sheets append",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1780, 200],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    }
+  ],
+  "connections": {
+    "Cron 02:00": {
+      "main": [
+        [
+          { "node": "Read OrdersExport", "type": "main", "index": 0 },
+          { "node": "Yesterday date", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Read OrdersExport": { "main": [[{ "node": "Existing keys", "type": "main", "index": 0 }]] },
+    "Existing keys": { "main": [[{ "node": "Merge", "type": "main", "index": 0 }]] },
+    "Yesterday date": { "main": [[{ "node": "GET exports/orders", "type": "main", "index": 0 }]] },
+    "GET exports/orders": { "main": [[{ "node": "Map to rows", "type": "main", "index": 0 }]] },
+    "Map to rows": { "main": [[{ "node": "Merge", "type": "main", "index": 1 }]] },
+    "Merge": { "main": [[{ "node": "Filter new only", "type": "main", "index": 0 }]] },
+    "Filter new only": { "main": [[{ "node": "Has new rows?", "type": "main", "index": 0 }]] },
+    "Has new rows?": { "main": [[{ "node": "Google Sheets append", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}

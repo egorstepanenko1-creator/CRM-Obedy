@@ -1,0 +1,6 @@
+{
+  "slots": [
+    { "id": "mock-slot-today", "name": "today_day", "cutoffTime": "10:00", "startTime": "12:00", "endTime": "15:00" },
+    { "id": "mock-slot-tomorrow", "name": "tomorrow_day", "cutoffTime": "20:00", "startTime": "12:00", "endTime": "15:00" }
+  ]
+}

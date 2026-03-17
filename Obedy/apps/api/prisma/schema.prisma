@@ -1,0 +1,989 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CLIENT
+  ADMIN
+  OPERATOR
+  KITCHEN
+}
+
+enum BillingModel {
+  SELF_PAY
+  COMPANY_PAY
+  MIXED
+}
+
+enum CompanyMemberRole {
+  EMPLOYEE
+  COMPANY_ADMIN
+}
+
+enum DishCategory {
+  SOUP
+  MAIN
+  SALAD
+  EXTRA
+}
+
+enum LineType {
+  BALANCE
+  MASS
+  SLIM
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  DELIVERED
+  CANCELLED
+}
+
+enum OrderSource {
+  PWA
+  VK
+  PHONE
+  OFFLINE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+enum DurationType {
+  WEEK
+  MONTH
+}
+
+enum CustomerSource {
+  VK
+  PWA
+  OFFLINE
+  PHONE
+}
+
+enum PaymentMethod {
+  CASH_ON_DELIVERY
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
+enum AuthCodePurpose {
+  LOGIN
+}
+
+enum EventType {
+  ORDER_CREATED
+  ORDER_STATUS_CHANGED
+  CUSTOMER_TAGGED
+  CUSTOMER_SLEEPING_DETECTED
+  CUSTOMER_REACTIVATED
+  MANUAL_NUDGE
+  OPERATOR_REPLY
+  SUBSCRIPTION_CREATED
+  SUBSCRIPTION_STATUS_CHANGED
+}
+
+enum ConversationSource {
+  VK
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageKind {
+  TEXT
+  BUTTON
+  SYSTEM
+}
+
+enum ConversationState {
+  IDLE
+  BROWSING_MENU
+  SELECTING_SLOT
+  SELECTING_CATEGORY
+  SELECTING_DISH
+  CONFIRMING_ORDER
+  HANDOFF_OPERATOR
+}
+
+enum IntentType {
+  ORDER_FLOW
+  MENU_REQUEST
+  QUESTION
+  COMPLAINT
+  SUBSCRIPTION_INFO
+  ABOUT
+  HELP
+  UNKNOWN
+}
+
+enum IntegrationSource {
+  VK
+}
+
+enum VkSessionState {
+  IDLE
+  SELECT_SLOT
+  SELECT_CATEGORY
+  SELECT_DISH
+  CONFIRM_ORDER
+}
+
+enum SlotIncentiveType {
+  NONE
+  FREE_DELIVERY
+  BONUS
+}
+
+model City {
+  id        String   @id @default(cuid())
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  deliverySlots   DeliverySlot[]
+  menus           Menu[]
+  menuDays        MenuDay[]
+  menuPlans       MenuPlan[]
+  orders          Order[]
+  subscriptions   Subscription[]
+  boxPricings     BoxPricing[]
+  companies       Company[]
+  userCities      UserCity[]
+  menuPlanDays    MenuPlanDay[]
+  kitchenPrepared KitchenPrepared[]
+  productionRuns  ProductionRun[]
+
+  @@index([isActive])
+  @@unique([name])
+}
+
+model DeliverySlot {
+  id                String           @id @default(cuid())
+  cityId            String
+  name              String
+  cutoffTime        String
+  startTime         String
+  endTime           String
+  isActive          Boolean          @default(true)
+  maxOrdersPerSlot  Int              @default(55)
+  maxOrdersPerDay   Int?             // capacity: if set, reject new orders when count (NEW+CONFIRMED) >= this
+  priceModifier     Int              @default(0)  // delivery price modifier in RUB (+20, -20, etc.)
+  incentiveType     SlotIncentiveType @default(NONE)
+  incentiveLabel    String?          // e.g. "Free delivery" or "+50 bonus points"
+  createdAt         DateTime         @default(now())
+
+  city City @relation(fields: [cityId], references: [id], onDelete: Cascade)
+
+  menus          Menu[]
+  orders         Order[]
+  boxPricings   BoxPricing[]
+  productionRuns ProductionRun[]
+
+  @@unique([cityId, name])
+  @@index([cityId, isActive])
+}
+
+model User {
+  id        String   @id @default(cuid())
+  phone     String   @unique
+  role      UserRole @default(CLIENT)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  profile             CustomerProfile?
+  orders              Order[]
+  subscriptions       Subscription[]
+  authCodes           AuthCode[]
+  companyMembers      CompanyMember[]
+  userCities          UserCity[]
+  orderStatusHistories OrderStatusHistory[]
+  eventLogs           EventLog[]
+  customerStreak      CustomerStreak?
+  deviceTokens        DeviceToken[]
+  userSegments        UserSegment[]
+
+  @@index([role])
+}
+
+model UserCity {
+  id     String @id @default(cuid())
+  userId String
+  cityId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city City @relation(fields: [cityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cityId])
+  @@index([userId])
+  @@index([cityId])
+}
+
+model CustomerProfile {
+  userId         String  @id
+  name           String?
+  defaultAddress String? // single default address for MVP (e.g. "City, Street, Apt")
+  source         CustomerSource @default(PWA)
+  tags           String[] @default([])
+  comment        String?
+
+  lastOrderDate DateTime?
+  ordersCount   Int      @default(0)
+  totalSpent    Int      @default(0)
+  avgOrderValue Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([source])
+  @@index([lastOrderDate])
+}
+
+model Dish {
+  id          String       @id @default(cuid())
+  slug        String       @unique // stable key for idempotent seed (e.g. solyanka-otbornaya)
+  name        String
+  category    DishCategory
+  price       Int
+  costPrice   Int?
+  weightGrams Int?         // вес порции в граммах (для клиента и кухни)
+  lineType    LineType
+  description String?
+  calories    Int?
+  photoUrl    String?
+  isActive    Boolean      @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  menuItems        MenuItem[]
+  menuDayItems     MenuDayItem[]
+  orderItems       OrderItem[]
+  recipe           Recipe?
+  menuPlanSlots    MenuPlanSlot[]
+  kitchenPrepared  KitchenPrepared[]
+
+  @@index([category, isActive])
+  @@index([lineType, isActive])
+  @@index([slug])
+  @@index([isActive])
+}
+
+model Ingredient {
+  id        String   @id @default(cuid())
+  name      String
+  unit      String   @default("g") // g, kg, pcs, ml, L
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  recipeIngredients RecipeIngredient[]
+  supplierPrices    SupplierPrice[]
+
+  @@index([name])
+}
+
+model Recipe {
+  id           String    @id @default(cuid())
+  dishId       String    @unique
+  instructions String?   // текст для кухни
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  dish        Dish               @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  ingredients RecipeIngredient[]
+
+  @@index([dishId])
+}
+
+model RecipeIngredient {
+  id                String   @id @default(cuid())
+  recipeId          String
+  ingredientId      String
+  quantityPerPortion Int     // в единицах ingredient.unit (обычно граммы на 1 порцию)
+  createdAt         DateTime @default(now())
+
+  recipe     Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([recipeId, ingredientId])
+  @@index([recipeId])
+  @@index([ingredientId])
+}
+
+enum DevicePlatform {
+  IOS
+  ANDROID
+  WEB
+}
+
+model DeviceToken {
+  id         String         @id @default(cuid())
+  userId     String?
+  phone      String         // normalized phone for lookup
+  platform   DevicePlatform
+  token      String
+  isActive   Boolean        @default(true)
+  lastSeenAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([platform, token])
+  @@index([userId])
+  @@index([phone])
+  @@index([isActive])
+}
+
+enum UserSegmentType {
+  NEW_USER
+  ACTIVE_USER
+  STREAK_USER
+  LOST_USER
+  SUBSCRIPTION_USER
+  OFFICE_CLIENT
+}
+
+model UserSegment {
+  id        String         @id @default(cuid())
+  userId    String
+  segment   UserSegmentType
+  updatedAt DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId])
+  @@index([segment])
+  @@index([updatedAt])
+}
+
+enum MarketingEventType {
+  PUSH
+  POST
+  MESSAGE
+}
+
+model MarketingEvent {
+  id              String            @id @default(cuid())
+  type            MarketingEventType
+  templateCode    String?
+  usersTargeted   Int               @default(0)
+  ordersGenerated Int               @default(0)
+  createdAt       DateTime         @default(now())
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+model Supplier {
+  id        String   @id @default(cuid())
+  name      String
+  contact   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  prices SupplierPrice[]
+}
+
+model SupplierPrice {
+  id           String   @id @default(cuid())
+  supplierId   String
+  ingredientId String
+  price        Int      // price per unit in minor currency (e.g. kopecks)
+  unit         String   @default("kg")
+  date         DateTime // price date (UTC midnight)
+  createdAt    DateTime @default(now())
+
+  supplier   Supplier   @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, ingredientId, date])
+  @@index([supplierId])
+  @@index([ingredientId])
+  @@index([date])
+}
+
+model MenuPlan {
+  id        String   @id @default(cuid())
+  cityId    String
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  city  City          @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  days  MenuPlanDay[]
+
+  @@index([cityId])
+  @@index([startDate, endDate])
+}
+
+model MenuPlanDay {
+  id           String   @id @default(cuid())
+  menuPlanId   String?  // optional: legacy rows may have only cityId+date
+  date         DateTime // дата дня (00:00 UTC)
+  cityId       String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  menuPlan   MenuPlan?   @relation(fields: [menuPlanId], references: [id], onDelete: SetNull)
+  city       City        @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  slots      MenuPlanSlot[]
+  menuDays   MenuDay[]
+
+  @@unique([cityId, date])
+  @@index([cityId])
+  @@index([date])
+  @@index([menuPlanId])
+}
+
+model MenuPlanSlot {
+  id             String       @id @default(cuid())
+  menuPlanDayId  String
+  dishId         String
+  category       DishCategory // SOUP, MAIN, SALAD (для EXTRA можно отдельная логика)
+  sortOrder      Int          // 1 или 2 (первый/второй суп, горячее, салат)
+  createdAt      DateTime     @default(now())
+
+  menuPlanDay MenuPlanDay @relation(fields: [menuPlanDayId], references: [id], onDelete: Cascade)
+  dish        Dish         @relation(fields: [dishId], references: [id], onDelete: Restrict)
+
+  @@unique([menuPlanDayId, category, sortOrder])
+  @@index([menuPlanDayId])
+  @@index([dishId])
+}
+
+model Menu {
+  id             String   @id @default(cuid())
+  cityId         String
+  deliverySlotId String
+  date           DateTime
+  createdAt      DateTime @default(now())
+
+  city         City         @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  deliverySlot DeliverySlot @relation(fields: [deliverySlotId], references: [id], onDelete: Cascade)
+
+  items MenuItem[]
+
+  @@unique([cityId, deliverySlotId, date])
+  @@index([date])
+  @@index([cityId, date])
+  @@index([cityId, deliverySlotId, date])
+}
+
+model MenuItem {
+  id          String  @id @default(cuid())
+  menuId      String
+  dishId      String
+  isAvailable Boolean @default(true)
+  sortOrder   Int     @default(0)
+
+  menu Menu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id], onDelete: Restrict)
+
+  @@unique([menuId, dishId])
+  @@index([menuId, isAvailable])
+  @@index([dishId])
+}
+
+// Daily menu: one per city per date. Replaces Menu for public API when populated.
+model MenuDay {
+  id             String       @id @default(cuid())
+  cityId         String
+  date           DateTime     // UTC midnight for the day
+  menuPlanDayId  String?      // optional: link to planning matrix
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  city        City          @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  menuPlanDay MenuPlanDay?   @relation(fields: [menuPlanDayId], references: [id], onDelete: SetNull)
+  items       MenuDayItem[]
+
+  @@unique([cityId, date])
+  @@index([cityId])
+  @@index([date])
+  @@index([menuPlanDayId])
+}
+
+// Dish availability and dynamic price for a specific day.
+model MenuDayItem {
+  id          String   @id @default(cuid())
+  menuDayId   String
+  dishId      String
+  price       Int      // price for this day (overrides Dish.price for display/order)
+  position    Int      @default(0) // sort order within category
+  isAvailable Boolean  @default(true)
+  isStopped   Boolean  @default(false)  // stop-list: hide from menu / reject in order
+  maxQty      Int?     // optional limit per order or total
+
+  menuDay MenuDay @relation(fields: [menuDayId], references: [id], onDelete: Cascade)
+  dish    Dish    @relation(fields: [dishId], references: [id], onDelete: Restrict)
+
+  @@unique([menuDayId, dishId])
+  @@index([menuDayId])
+  @@index([dishId])
+}
+
+enum ProductionRunStatus {
+  OPEN
+  FROZEN
+  DONE
+}
+
+model ProductionRun {
+  id            String              @id @default(cuid())
+  cityId        String
+  date          DateTime            // UTC midnight of production day
+  deliverySlotId String
+  status        ProductionRunStatus @default(OPEN)
+  frozenAt      DateTime?
+
+  city         City         @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  deliverySlot DeliverySlot @relation(fields: [deliverySlotId], references: [id], onDelete: Cascade)
+
+  @@unique([cityId, date, deliverySlotId])
+  @@index([cityId, date])
+}
+
+model PromoBanner {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  imageUrl    String?
+  linkUrl     String?
+  isActive    Boolean   @default(true)
+  position    Int       @default(0)
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isActive, startDate, endDate])
+  @@index([position])
+}
+
+model KitchenPrepared {
+  id           String   @id @default(cuid())
+  cityId       String
+  dishId       String
+  date         DateTime // UTC midnight
+  preparedQty  Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  city City @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  dish Dish @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@unique([cityId, dishId, date])
+  @@index([cityId, date])
+}
+
+model PushTemplate {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  title     String
+  body      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([code])
+}
+
+model BoxPricing {
+  id             String   @id @default(cuid())
+  cityId         String
+  deliverySlotId String
+  price          Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  city         City         @relation(fields: [cityId], references: [id], onDelete: Cascade)
+  deliverySlot DeliverySlot @relation(fields: [deliverySlotId], references: [id], onDelete: Cascade)
+
+  @@unique([cityId, deliverySlotId])
+  @@index([cityId])
+}
+
+model Company {
+  id                   String      @id @default(cuid())
+  slug                 String      @unique
+  name                 String
+  cityId               String
+  isActive             Boolean     @default(true)
+  billingModel         BillingModel @default(SELF_PAY)
+  minOrdersForBonus    Int         @default(10)
+  bonusPercent         Int         @default(5)
+  companyPaysBaseAmount Int?       // for MIXED: base or box price covered by company
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  city     City             @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  members  CompanyMember[]
+  orders   Order[]
+  ledgers  CompanyBonusLedger[]
+
+  @@index([cityId])
+  @@index([isActive])
+}
+
+model CompanyMember {
+  id        String           @id @default(cuid())
+  companyId String
+  userId    String
+  role      CompanyMemberRole @default(EMPLOYEE)
+  isActive  Boolean          @default(true)
+  createdAt DateTime        @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, userId])
+  @@index([userId])
+  @@index([companyId])
+}
+
+model CompanyBonusLedger {
+  id           String   @id @default(cuid())
+  companyId    String
+  deliveryDate DateTime // date key 00:00 UTC
+  slotId       String
+  cityId       String
+  campaignKey  String?  @default("default")
+  ordersCount  Int      @default(0)
+  totalRevenue Int      @default(0)
+  bonusEarned  Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, deliveryDate, slotId, cityId])
+  @@index([companyId])
+  @@index([deliveryDate])
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  orderNumber    Int?        // human-readable "Заказ №N", filled by backend (sequence per city or global)
+  cityId         String
+  deliverySlotId String
+  userId         String?
+  companyId      String?
+  customerName   String
+  phone          String
+  address        String
+  comment        String?
+
+  status         OrderStatus @default(NEW)
+  deliveryDate   DateTime
+  isSubscription Boolean     @default(false)
+
+  source        OrderSource @default(PWA)
+  applyBoxPricing Boolean   @default(false)
+  boxPriceApplied Int?
+
+  companyBillingModelSnapshot BillingModel?
+  companyCoveredAmount Int    @default(0)
+  employeePayAmount    Int    @default(0)
+  companyBonusEligible Boolean @default(false)
+
+  totalPrice  Int
+  foodCost    Int @default(0)
+  grossMargin Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  city         City         @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  deliverySlot DeliverySlot @relation(fields: [deliverySlotId], references: [id], onDelete: Restrict)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  items           OrderItem[]
+  statusHistory   OrderStatusHistory[]
+  payments        Payment[]
+  events          EventLog[]
+  integrationInboxes IntegrationInbox[]
+  rating          OrderRating?
+  idempotencyKeys IdempotencyKey[]
+
+  @@index([deliveryDate, cityId, deliverySlotId])
+  @@index([cityId, deliveryDate, deliverySlotId, status])
+  @@index([deliverySlotId, deliveryDate, status])
+  @@index([status, deliveryDate])
+  @@index([createdAt])
+  @@index([phone])
+  @@index([userId])
+  @@index([companyId])
+}
+
+model IdempotencyKey {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  orderId   String
+  createdAt DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id      String @id @default(cuid())
+  orderId String
+  dishId  String
+
+  nameSnapshot     String
+  priceSnapshot    Int
+  costSnapshot     Int @default(0)
+  categorySnapshot DishCategory?
+
+  quantity Int @default(1)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dish  Dish  @relation(fields: [dishId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([dishId])
+}
+
+model OrderStatusHistory {
+  id              String      @id @default(cuid())
+  orderId         String
+  changedByUserId String?
+  oldStatus       OrderStatus
+  newStatus       OrderStatus
+  changedAt       DateTime @default(now())
+
+  order     Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy User? @relation(fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, changedAt])
+  @@index([newStatus, changedAt])
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  orderId   String
+  method    PaymentMethod @default(CASH_ON_DELIVERY)
+  status    PaymentStatus @default(UNPAID)
+  amount    Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([status])
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  userId             String
+  cityId             String
+  lineType           LineType
+  durationType       DurationType
+  deliveriesPerWeek  Int @default(2)
+  status             SubscriptionStatus @default(ACTIVE)
+  startDate          DateTime
+  endDate            DateTime?
+  remainingDeliveries Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city City @relation(fields: [cityId], references: [id], onDelete: Restrict)
+
+  @@index([status, cityId])
+  @@index([userId, status])
+}
+
+model SubscriptionLead {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String
+  consent   Boolean  // required: user agreed to personal data processing
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model OnboardingQuiz {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  allergies   String[]  @default([])
+  goal        String?  // e.g. balance, slim, mass
+  preferences Json?    // free-form 5-question answers
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model DishPreferenceEvent {
+  id           String   @id @default(cuid())
+  userId       String?
+  cityId       String
+  leftDishId   String
+  rightDishId  String
+  chosenDishId String
+  context      Json?    // optional: { slot, date, lineType }
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([cityId])
+  @@index([chosenDishId])
+  @@index([createdAt])
+}
+
+model OrderRating {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  kitchenStars  Int      // 1..3
+  deliveryStars Int      // 1..3
+  menuStars     Int      // 1..3
+  comment       String?
+  createdAt     DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model CustomerStreak {
+  userId         String   @id
+  currentStreak  Int      @default(0)
+  lastOrderDate  DateTime // date of last order (delivery date)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([lastOrderDate])
+}
+
+model AuthCode {
+  id        String          @id @default(cuid())
+  userId    String
+  purpose   AuthCodePurpose @default(LOGIN)
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  ip        String?
+  userAgent String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model EventLog {
+  id          String   @id @default(cuid())
+  type        EventType
+  payload     Json
+  orderId     String?
+  userId      String?
+  createdAt   DateTime @default(now())
+  processedAt DateTime?
+
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  user  User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+  @@index([processedAt, createdAt])
+  @@index([orderId])
+}
+
+model IntegrationInbox {
+  id         String             @id @default(cuid())
+  source     IntegrationSource
+  externalId String
+  payloadHash String
+  orderId    String?
+  createdAt  DateTime           @default(now())
+
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([source, externalId])
+}
+
+model IntegrationInboxMessage {
+  id         String             @id @default(cuid())
+  source     String             // e.g. "vk"
+  externalId String
+  createdAt  DateTime           @default(now())
+
+  @@unique([source, externalId])
+}
+
+model Conversation {
+  id              String              @id @default(cuid())
+  source         ConversationSource  @default(VK)
+  externalUserId String
+  peerId         String?
+  userId         String?
+  companyId      String?
+  state          ConversationState   @default(IDLE)
+  stateData      Json?
+  lastMessageAt  DateTime            @default(now())
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  messages Message[]
+
+  @@unique([source, externalUserId])
+  @@index([peerId])
+  @@index([userId])
+  @@index([companyId])
+  @@index([state])
+}
+
+model Message {
+  id              String           @id @default(cuid())
+  conversationId  String
+  direction       MessageDirection
+  kind            MessageKind      @default(TEXT)
+  text            String
+  meta            Json?
+  createdAt       DateTime         @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+model VkSession {
+  id        String        @id @default(cuid())
+  vkUserId  String
+  peerId    String
+  state     VkSessionState @default(IDLE)
+  payload   Json           @default("{}")
+  cityId    String?
+  companyId String?
+  updatedAt DateTime      @updatedAt
+
+  @@unique([vkUserId, peerId])
+  @@index([vkUserId])
+  @@index([state])
+}
+
+

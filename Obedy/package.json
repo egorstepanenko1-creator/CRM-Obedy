@@ -1,0 +1,31 @@
+{
+  "name": "ready-meals-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/*"
+  ],
+  "overrides": {
+    "eslint": "^8.57.0"
+  },
+  "scripts": {
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "cd apps/api && npm run dev",
+    "dev:web": "cd apps/web && npm run dev",
+    "build": "cd apps/api && npm run build && cd ../web && npm run build",
+    "typecheck": "cd apps/api && npm run typecheck && cd ../web && npm run typecheck",
+    "qa:all": "npm run build && npm run typecheck",
+    "release:check": "npm run qa:all",
+    "prod:build": "cd apps/api && npm run build && cd ../web && npm run build",
+    "prod:start": "cd deploy && docker compose -f docker-compose.prod.yml --env-file ../.env.production up -d --build",
+    "lint": "cd apps/api && npm run lint && cd ../web && npm run lint",
+    "test": "cd apps/api && npm test",
+    "seed": "cd apps/api && npm run seed",
+    "web:clean": "node -e \"const fs=require('fs'); for (const d of ['apps/web/.next','apps/web/node_modules/.cache']) { try { fs.rmSync(d,{recursive:true,force:true}); } catch(e) {} }\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

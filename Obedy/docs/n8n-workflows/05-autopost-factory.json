@@ -1,0 +1,316 @@
+{
+  "name": "RM API — Autopost + image (production)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "hours", "hour": 10, "minute": 0 }] }
+      },
+      "id": "p5-01",
+      "name": "Cron",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fallback = 'Fresh lunches today. Order by 12:00. [daily]';\nif (!$env.OPENAI_API_KEY) return [{ json: { text: fallback, title: 'daily_post', imageUrl: '' } }];\nreturn [{ json: { text: fallback, title: 'daily_post', imageUrl: '', useOpenAI: true } }];"
+      },
+      "id": "p5-02",
+      "name": "Static text fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $env.OPENAI_API_KEY }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        }
+      },
+      "id": "p5-03",
+      "name": "Has OpenAI key?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [640, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"dall-e-3\",\"prompt\":\"Healthy meal delivery, fresh salad and soup, soft blue and mint colors, minimal flat design, no text\",\"n\":1,\"size\":\"1024x1024\"}"
+      },
+      "id": "p5-04",
+      "name": "OpenAI image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 300],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $input.first().json;\nconst prev = $('Static text fallback').first().json;\nconst imageUrl = inp.data?.[0]?.url || prev.imageUrl || '';\nreturn [{ json: { ...prev, imageUrl } }];"
+      },
+      "id": "p5-05",
+      "name": "Merge text + image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.imageUrl }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        }
+      },
+      "id": "p5-05b",
+      "name": "Has imageUrl?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1200, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.imageUrl }}",
+        "options": { "response": { "response": { "responseFormat": "file" } } }
+      },
+      "id": "p5-06",
+      "name": "Download image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 200],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.vk.com/method/photos.getWallUploadServer",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "group_id", "value": "={{ Math.abs(Number($env.VK_GROUP_ID)) }}" }
+          ]
+        }
+      },
+      "id": "p5-07",
+      "name": "VK get upload URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst getItem = items.find(i => i.json?.response?.upload_url || i.json?.body?.response?.upload_url);\nconst downloadItem = items.find(i => i.binary?.data);\nconst mergeData = $('Merge text + image').first().json;\nconst uploadUrl = getItem?.json?.response?.upload_url || getItem?.json?.body?.response?.upload_url;\nif (uploadUrl && downloadItem) {\n  return [{ json: { ...mergeData, upload_url: uploadUrl }, binary: downloadItem.binary }];\n}\nreturn [{ json: mergeData }];"
+      },
+      "id": "p5-07b",
+      "name": "Prepare upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1640, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nreturn items.map(i => ({ json: { ...i.json, hasBinary: !!(i.binary && i.binary.data) }, binary: i.binary }));"
+      },
+      "id": "p5-07c",
+      "name": "Add hasBinary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1860, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.hasBinary }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "p5-07d",
+      "name": "Has binary?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2080, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.upload_url }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "photo", "value": "data", "parameterType": "formBinaryData" }
+          ]
+        },
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "p5-08",
+      "name": "VK upload photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vk.com/method/photos.saveWallPhoto",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "group_id", "value": "={{ Math.abs(Number($env.VK_GROUP_ID)) }}" },
+            { "name": "photo", "value": "={{ $json.photo }}" },
+            { "name": "server", "value": "={{ $json.server }}" },
+            { "name": "hash", "value": "={{ $json.hash }}" }
+          ]
+        }
+      },
+      "id": "p5-09",
+      "name": "VK save wall photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2520, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const save = $input.first().json;\nconst mergeData = $('Merge text + image').first().json;\nconst resp = save.response || save.body?.response || [];\nconst res = Array.isArray(resp) && resp[0] ? resp[0] : {};\nconst ownerId = res.owner_id || '';\nconst photoId = res.id || '';\nconst attachment = (ownerId && photoId) ? `photo${ownerId}_${photoId}` : '';\nreturn [{ json: { text: mergeData.text || '', attachment, imageUrl: mergeData.imageUrl || '' } }];"
+      },
+      "id": "p5-09b",
+      "name": "Prepare wall post with image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2740, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = $input.first().json;\nconst attach = text.attachment || '';\nreturn [{ json: { text: text.text || text.message, attachment: attach, imageUrl: text.imageUrl || '' } }];"
+      },
+      "id": "p5-10",
+      "name": "Prepare wall post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2180, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.vk.com/method/wall.post",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "access_token", "value": "={{ $env.VK_GROUP_TOKEN }}" },
+            { "name": "owner_id", "value": "={{ $env.VK_GROUP_ID }}" },
+            { "name": "message", "value": "={{ $json.text }}" },
+            { "name": "attachments", "value": "={{ $json.attachment }}" },
+            { "name": "from_group", "value": 1 }
+          ]
+        }
+      },
+      "id": "p5-11",
+      "name": "VK wall.post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2400, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const prev = $('Merge text + image').first().json;\nconst res = $input.first().json;\nconst postId = res.response?.post_id || '';\nreturn [{ json: { timestamp: new Date().toISOString(), postType: prev.title || 'daily', vkPostId: postId, imageUrl: prev.imageUrl || '', status: postId ? 'ok' : 'fail', error: res.error?.error_msg || '' } }];"
+      },
+      "id": "p5-12",
+      "name": "Prepare PostLog row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2620, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "={{ $env.GOOGLE_SHEETS_ID }}", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "PostLog", "mode": "list" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "postType": "={{ $json.postType }}",
+            "vkPostId": "={{ $json.vkPostId }}",
+            "imageUrl": "={{ $json.imageUrl }}",
+            "status": "={{ $json.status }}",
+            "error": "={{ $json.error }}"
+          }
+        }
+      },
+      "id": "p5-13",
+      "name": "Log PostLog",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2840, 300],
+      "credentials": { "googleSheetsOAuth2Api": { "name": "Google Sheets account" } }
+    }
+  ],
+  "connections": {
+    "Cron": { "main": [[{ "node": "Static text fallback", "type": "main", "index": 0 }]] },
+    "Static text fallback": { "main": [[{ "node": "Has OpenAI key?", "type": "main", "index": 0 }]] },
+    "Has OpenAI key?": {
+      "main": [
+        [{ "node": "OpenAI image", "type": "main", "index": 0 }],
+        [{ "node": "Merge text + image", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenAI image": { "main": [[{ "node": "Merge text + image", "type": "main", "index": 0 }]] },
+    "Merge text + image": { "main": [[{ "node": "Has imageUrl?", "type": "main", "index": 0 }]] },
+    "Has imageUrl?": {
+      "main": [
+        [{ "node": "Download image", "type": "main", "index": 0 }, { "node": "VK get upload URL", "type": "main", "index": 0 }],
+        [{ "node": "Prepare wall post", "type": "main", "index": 0 }]
+      ]
+    },
+    "Download image": { "main": [[{ "node": "Prepare upload", "type": "main", "index": 0 }]] },
+    "VK get upload URL": { "main": [[{ "node": "Prepare upload", "type": "main", "index": 0 }]] },
+    "Prepare upload": { "main": [[{ "node": "Add hasBinary", "type": "main", "index": 0 }]] },
+    "Add hasBinary": { "main": [[{ "node": "Has binary?", "type": "main", "index": 0 }]] },
+    "Has binary?": {
+      "main": [
+        [{ "node": "VK upload photo", "type": "main", "index": 0 }],
+        [{ "node": "Prepare wall post", "type": "main", "index": 0 }]
+      ]
+    },
+    "VK upload photo": { "main": [[{ "node": "VK save wall photo", "type": "main", "index": 0 }]] },
+    "VK save wall photo": { "main": [[{ "node": "Prepare wall post with image", "type": "main", "index": 0 }]] },
+    "Prepare wall post with image": { "main": [[{ "node": "VK wall.post", "type": "main", "index": 0 }]] },
+    "Prepare wall post": { "main": [[{ "node": "VK wall.post", "type": "main", "index": 0 }]] },
+    "VK wall.post": { "main": [[{ "node": "Prepare PostLog row", "type": "main", "index": 0 }]] },
+    "Prepare PostLog row": { "main": [[{ "node": "Log PostLog", "type": "main", "index": 0 }]] }
+  },
+  "meta": { "templateCredsSetupCompleted": false },
+  "settings": {},
+  "tags": []
+}
